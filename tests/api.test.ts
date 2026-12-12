@@ -288,3 +288,59 @@ test("sample edits have distinct identities and never handle arbitrary requests"
   assert.notEqual(first.id, second.id);
   assert.match(second.filter!, /grayscale/);
 });
+test("a rejected preset leaves samples available and only a verified replacement can create a task", async (t) => {
+  const invalid = "test-rejected";
+  const valid = "test-approved";
+  const calls: Request[] = [];
+  const app = application(invalid, async (url, init) => {
+    const request = new Request(url, init);
+    calls.push(request);
+    if (request.headers.get("authorization") === "Key " + invalid)
+      return Response.json(
+        { error: { message: "Wrong preset" } },
+        { status: 403 },
+      );
+    assert.equal(request.headers.get("authorization"), "Key " + valid);
+    if (request.url.endsWith("/agent/models/agent"))
+      return Response.json({ models: [] });
+    return Response.json({
+      ...done,
+      output: [
+        {
+          ...media,
+          media_type: "image",
+          files: [
+            {
+              role: "original",
+              url: "https://example.org/boat.png",
+              mime_type: "image/png",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+  });
+  await new Promise((resolve) => server.once("listening", () => resolve(true)));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const path = "http://127.0.0.1:" + addr.port + "/api/";
+  const post = async (endpoint: string, payload: unknown) =>
+    fetch(path + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  const status = await (await fetch(path + "status")).json();
+  assert.equal(status.live, false);
+  assert.match(status.issue, /AGENT/);
+  assert.equal((await post("connect", { key: valid })).status, 200);
+  const response = await post("turn", { action: "create", key, brief });
+  const returned = await response.json();
+  assert.equal(returned.media[0].url, "https://example.org/boat.png");
+  assert.ok(!JSON.stringify(returned).includes(valid));
+  assert.equal(calls.at(-1)?.headers.get("idempotency-key"), key);
+});

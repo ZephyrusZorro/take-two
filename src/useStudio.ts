@@ -36,6 +36,7 @@ export function useStudio() {
   const [saved, setSaved] = useState(true);
   const [live, setLive] = useState<boolean>();
   const [offline, setOffline] = useState(false);
+  const [issue, setIssue] = useState<string>();
   const chat = chats.find((c) => c.id === selected);
   const turn = chat?.turns.at(-1);
   const locked = active(turn);
@@ -45,7 +46,10 @@ export function useStudio() {
     window.addEventListener("hashchange", route);
     fetch("/api/status")
       .then((r) => r.json())
-      .then((r) => setLive(r.live))
+      .then((r) => {
+        setLive(r.live);
+        setIssue(r.issue);
+      })
       .catch(() => setOffline(true));
     return () => window.removeEventListener("hashchange", route);
   }, []);
@@ -182,6 +186,7 @@ export function useStudio() {
     live,
     setLive,
     offline,
+    issue,
     open,
     send,
     locked,

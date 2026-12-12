@@ -24,11 +24,27 @@ function reason(status: number) {
   }
 }
 
-export function application(initialKey = process.env.FAL_KEY?.trim()) {
+export function application(
+  initialKey = process.env.FAL_KEY?.trim(),
+  transport = fetch,
+) {
   const app = express();
-  let agent = initialKey
-    ? createFalClient({ credentials: initialKey }).agent
-    : null;
+  const client = (key: string) =>
+    createFalClient({ credentials: key, fetch: transport }).agent;
+  let agent: ReturnType<typeof client> | undefined;
+  let issue: string | undefined;
+  async function check(key: string) {
+    const candidate = client(key);
+    await candidate.models.listAgentModels({ timeoutMs: 12000 });
+    if (!agent) agent = candidate;
+    issue = undefined;
+  }
+  const ready = initialKey
+    ? check(initialKey).catch((e) => {
+        issue = reason(Number(e?.status));
+        console.warn("Could not connect to fal.", issue);
+      })
+    : Promise.resolve();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
     const host = req.headers.host ?? "";
@@ -54,11 +70,13 @@ export function application(initialKey = process.env.FAL_KEY?.trim()) {
     },
     express.json({ limit: "128kb" }),
   );
-  app.get("/api/status", (_, res) => {
-    res.json({ live: !!agent });
+  app.get("/api/status", async (_, res) => {
+    await ready;
+    res.json({ live: !!agent, issue });
   });
   // Optional for local reviewers. Memory only, never replace an active key.
   app.post("/api/connect", async (req, res) => {
+    await ready;
     if (agent)
       return res
         .status(409)
@@ -66,28 +84,23 @@ export function application(initialKey = process.env.FAL_KEY?.trim()) {
     const key = req.body?.key;
     if (typeof key !== "string" || !/^\S{10,512}$/.test(key))
       return res.status(400).json({ error: "Enter a valid fal key." });
-    const candidate = createFalClient({ credentials: key }).agent;
     try {
-      await candidate.models.listAgentModels({ timeoutMs: 12000 });
-      if (!agent) agent = candidate;
+      await check(key);
       res.json({ live: true });
     } catch {
-      res
-        .status(400)
-        .json({
-          error:
-            "Could not verify this key. Check your connection and the AGENT permission preset.",
-        });
+      res.status(400).json({
+        error:
+          "Could not verify this key. Check your connection and the AGENT permission preset.",
+      });
     }
   });
   app.post("/api/turn", async (req, res) => {
+    await ready;
     const parsed = command.safeParse(req.body);
     if (!parsed.success)
-      return res
-        .status(400)
-        .json({
-          error: "Check your prompt, answers and public HTTPS image link.",
-        });
+      return res.status(400).json({
+        error: "Check your prompt, answers and public HTTPS image link.",
+      });
     if (!agent)
       return res
         .status(503)

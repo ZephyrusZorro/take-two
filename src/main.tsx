@@ -535,6 +535,7 @@ function App() {
       )}
       {panel === "connect" && (
         <Dialog label="Connect fal" close={close}>
+          {studio.issue && <p role="alert">{studio.issue}</p>}
           <p>
             Sample mode supports the four starting points and local color edits.
             Custom prompts, references and video need a fal key with the AGENT
