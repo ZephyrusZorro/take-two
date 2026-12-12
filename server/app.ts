@@ -2,7 +2,15 @@ import express from "express";
 import { createFalClient } from "@fal-ai/client";
 import { command, run } from "./agent.ts";
 
-function reason(status: number) {
+function reason(error: unknown) {
+  const status = Number((error as { status?: number })?.status);
+  if (
+    status === 403 &&
+    error instanceof Error &&
+    /account is locked/i.test(error.message)
+  ) {
+    return "fal has locked this account. Check your credit balance and account status, then retry.";
+  }
   switch (status) {
     case 401:
     case 403:
@@ -41,7 +49,7 @@ export function application(
   }
   const ready = initialKey
     ? check(initialKey).catch((e) => {
-        issue = reason(Number(e?.status));
+        issue = reason(e);
         console.warn("Could not connect to fal.", issue);
       })
     : Promise.resolve();
@@ -81,17 +89,15 @@ export function application(
       return res
         .status(409)
         .json({ error: "A key is already configured. Reload to continue." });
-    const key = req.body?.key;
+    // A recheck never requires the browser to know the server's key.
+    const key = req.body?.recheck === true ? initialKey : req.body?.key;
     if (typeof key !== "string" || !/^\S{10,512}$/.test(key))
       return res.status(400).json({ error: "Enter a valid fal key." });
     try {
       await check(key);
       res.json({ live: true });
-    } catch {
-      res.status(400).json({
-        error:
-          "Could not verify this key. Check your connection and the AGENT permission preset.",
-      });
+    } catch (e) {
+      res.status(400).json({ error: reason(e) });
     }
   });
   app.post("/api/turn", async (req, res) => {
@@ -111,7 +117,7 @@ export function application(
       const code = Number((e as { status?: number })?.status);
       res
         .status(code >= 400 && code < 600 ? code : 502)
-        .json({ error: reason(code) });
+        .json({ error: reason(e) });
     }
   });
   const malformed: express.ErrorRequestHandler = (_e, _req, res, _next) => {

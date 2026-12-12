@@ -55,6 +55,8 @@ The first priority was the request and result. Then came questions and interrupt
 
 Run `npm test` for the offline suite and `npm run build` for strict TypeScript checks and the production build. Tests use the installed SDK with a controlled HTTP transport. They cover lost acknowledgements, questions, approvals, cancellation, reference inputs, partial results, permission errors, sample isolation and the loopback API.
 
-**Live verification is pending.** The initial custom key was rejected by the Agent endpoint with HTTP 403. A funded AGENT run is still needed to verify generated media. The example artwork is independent of those tests.
+**Live verification is pending.** The real Agent endpoint returned “Account is locked” during the model-list check with an AGENT key. No model job ran. The browser flow was checked against a controlled SDK response through clarification, reload, image display and selecting the result for a revision. The example artwork is independent of those tests.
+
+If fal reports a locked account, check the [fal credits page](https://fal.ai/dashboard/usage-billing/credits) and account status. Once access is restored, select **Check fal access → Recheck server key**. This reads the model list without submitting a generation. A 403 about permissions instead calls for checking the key preset.
 
 The four prompt illustrations were created with OpenAI image generation. [Artwork notes](./ARTWORK.md) include the original prompt. AI coding assistance was used for implementation and tests.

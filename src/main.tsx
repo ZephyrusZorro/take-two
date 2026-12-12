@@ -108,11 +108,14 @@ function App() {
     pick(undefined);
     tell("");
   }
-  async function connect(key: string) {
+  async function connect(key?: string) {
     wait(true);
     tell("");
     try {
-      await post("connect", { key: key.trim() });
+      await post(
+        "connect",
+        key === undefined ? { recheck: true } : { key: key.trim() },
+      );
       studio.setLive(true);
       if (chat?.preview) {
         studio.open("");
@@ -393,7 +396,8 @@ function App() {
               <h2>Try a starting point</h2>
               {preview && live !== undefined && (
                 <button onClick={status} className="connect">
-                  Connect fal <ArrowUpRight />
+                  {studio.issue ? "Check fal access" : "Connect fal"}{" "}
+                  <ArrowUpRight />
                 </button>
               )}
             </div>
@@ -535,7 +539,27 @@ function App() {
       )}
       {panel === "connect" && (
         <Dialog label="Connect fal" close={close}>
-          {studio.issue && <p role="alert">{studio.issue}</p>}
+          {studio.issue && (
+            <>
+              <p role="alert">{message || studio.issue}</p>
+              <div className="row">
+                <a
+                  href="https://fal.ai/dashboard/usage-billing/credits"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View credits <ArrowUpRight />
+                </a>
+                <button
+                  className="chip"
+                  disabled={connecting}
+                  onClick={() => void connect()}
+                >
+                  {connecting ? "Checking…" : "Recheck server key"}
+                </button>
+              </div>
+            </>
+          )}
           <p>
             Sample mode supports the four starting points and local color edits.
             Custom prompts, references and video need a fal key with the AGENT
@@ -559,7 +583,7 @@ function App() {
               required
               autoComplete="off"
             />
-            {message && <p role="alert">{message}</p>}
+            {message && !studio.issue && <p role="alert">{message}</p>}
             <div className="row">
               <a
                 href="https://fal.ai/dashboard/keys"

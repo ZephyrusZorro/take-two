@@ -344,3 +344,44 @@ test("a rejected preset leaves samples available and only a verified replacement
   assert.ok(!JSON.stringify(returned).includes(valid));
   assert.equal(calls.at(-1)?.headers.get("idempotency-key"), key);
 });
+test("account locks and preset errors are distinct, and a recheck never starts a generation", async (t) => {
+  let locked = true;
+  let count = 0;
+  const app = application("server-key-fixture", async (url, init) => {
+    const request = new Request(url, init);
+    assert.equal(
+      request.headers.get("authorization"),
+      "Key server-key-fixture",
+    );
+    assert.equal(request.method, "GET");
+    assert.match(request.url, /models\/agent$/);
+    count++;
+    return locked
+      ? Response.json(
+          { error: { message: "Account is locked" } },
+          { status: 403 },
+        )
+      : Response.json({ models: [] });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+  });
+  await new Promise((resolve) => server.once("listening", () => resolve(true)));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const path = "http://127.0.0.1:" + addr.port + "/api/";
+  const status = await (await fetch(path + "status")).json();
+  assert.equal(status.live, false);
+  assert.match(status.issue, /locked/);
+  assert.doesNotMatch(JSON.stringify(status), /server-key-fixture|AGENT/);
+  locked = false;
+  const response = await fetch(path + "connect", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ recheck: true }),
+  });
+  assert.deepEqual(await response.json(), { live: true });
+  assert.deepEqual(await (await fetch(path + "status")).json(), { live: true });
+  assert.equal(count, 2);
+});
