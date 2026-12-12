@@ -24,10 +24,10 @@ import { Questions } from "./Questions.tsx";
 import { Dialog, Result } from "./Media.tsx";
 import { active, type Brief, type Media } from "./types.ts";
 
-type Panel = "history" | "connect" | "reference" | "live";
+type Panel = "history" | "connect" | "reference" | "live" | "local";
 function App() {
   const studio = useStudio();
-  const { chat, turn, locked, live, offline } = studio;
+  const { chat, turn, locked, live, offline, local } = studio;
   const [panel, show] = useState<Panel>();
   const [draft, type] = useState("");
   const [ratio, crop] = useState("Auto");
@@ -44,7 +44,8 @@ function App() {
   const latest = results.at(-1);
   const selected = artifact ?? (preview ? latest : undefined);
   const waiting = turn?.result?.phase === "waiting_for_input";
-  const disabled = live === undefined || (!preview && !live);
+  const wrongMode = !!chat && !preview && !!chat.local !== local;
+  const disabled = live === undefined || (!preview && !live) || wrongMode;
   useEffect(() => {
     if (chat)
       requestAnimationFrame(() =>
@@ -135,7 +136,7 @@ function App() {
     if (preview) tell("Pick a finish below to revise this sample.");
   }
   function status() {
-    show(live ? "live" : "connect");
+    show(local ? "local" : live ? "live" : "connect");
     tell("");
   }
   return (
@@ -157,7 +158,9 @@ function App() {
                 ? "Checking"
                 : preview
                   ? "Sample mode"
-                  : "fal Agent"}
+                  : local
+                    ? "Local AI"
+                    : "fal Agent"}
             <ChevronDown size={14} />
           </button>
         </div>
@@ -192,7 +195,11 @@ function App() {
             <h1>
               What will you <em>create?</em>
             </h1>
-            <p>Describe an image or video, then refine it together.</p>
+            <p>
+              {local
+                ? "Create an image, then refine the take you like."
+                : "Describe an image or video, then refine it together."}
+            </p>
           </div>
         ) : (
           <div className="transcript">
@@ -275,7 +282,10 @@ function App() {
                             ? "Stopping…"
                             : t.request?.action === "answer"
                               ? "Sending your answer…"
-                              : r?.activity || "Sending to fal…"}
+                              : r?.activity ||
+                                (local
+                                  ? "Starting local renderer…"
+                                  : "Sending to fal…")}
                         </div>
                       )}
                     {last &&
@@ -342,12 +352,18 @@ function App() {
             </div>
           )}
           {message && !panel && <small role="status">{message}</small>}
+          {wrongMode && live !== undefined && (
+            <small>
+              Open this chat with the original engine or start a new chat.
+            </small>
+          )}
           {chat && !preview && !live && live !== undefined && (
             <button className="chip" onClick={status}>
               Reconnect fal to continue
             </button>
           )}
           <Composer
+            local={local}
             input={input}
             draft={draft}
             type={type}
@@ -381,7 +397,9 @@ function App() {
             <div className="hint">
               {preview
                 ? "Sample artwork with local color filters."
-                : "A new generation may use fal credits."}{" "}
+                : local
+                  ? "Generated on this device · Stable Diffusion 1.5"
+                  : "A new generation may use fal credits."}{" "}
               {preview && (
                 <button onClick={status}>
                   {live ? "Start live chat" : "Connect fal"}
@@ -424,7 +442,15 @@ function App() {
             </div>
             {preview && live !== undefined && (
               <p className="hint">
-                Samples use preset artwork. Connect fal to generate your own.
+                Samples use preset artwork. Connect fal or{" "}
+                <a
+                  href="https://github.com/ZephyrusZorro/take-two#2-local-ai--stills-only-no-account-required"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  set up local AI
+                </a>{" "}
+                for new images.
               </p>
             )}
           </section>
@@ -433,8 +459,8 @@ function App() {
       {panel === "history" && (
         <Dialog label="Chat history" close={close}>
           <p>
-            Saved in this browser. Removing a chat here leaves your fal account
-            unchanged.
+            Saved in this browser. Removing a chat here leaves{" "}
+            {local ? "the image files on disk" : "your fal account unchanged"}.
           </p>
           {!studio.chats.length && (
             <p className="empty">Your first chat will appear here.</p>
@@ -461,7 +487,9 @@ function App() {
                         ? "Sample"
                         : active(last)
                           ? "Check status"
-                          : "fal"}{" "}
+                          : c.local
+                            ? "Local AI"
+                            : "fal"}{" "}
                       · {new Date(c.updated).toLocaleDateString()}
                     </small>
                   </div>
@@ -537,6 +565,26 @@ function App() {
           </form>
         </Dialog>
       )}
+      {panel === "local" && (
+        <Dialog label="Local AI" close={close}>
+          <p>
+            Images are generated on this computer with Stable Diffusion 1.5.
+            This mode uses no fal credits. It supports text prompts and
+            variations of local images.
+          </p>
+          <p>
+            Choose Refine under a take to use its image as a starting point.
+            Without a selection, each prompt makes a new image.
+          </p>
+          <p>
+            Images and prompts stay in .data/renders even when you remove a chat
+            from this browser.
+          </p>
+          <button className="dark" onClick={close}>
+            Got it
+          </button>
+        </Dialog>
+      )}
       {panel === "connect" && (
         <Dialog label="Connect fal" close={close}>
           {studio.issue && (
@@ -561,9 +609,9 @@ function App() {
             </>
           )}
           <p>
-            Sample mode supports the four starting points and local color edits.
-            Custom prompts, references and video need a fal key with the AGENT
-            preset.
+            For image and video requests through fal, use a key with the AGENT
+            preset. For free image generation, see the local setup in the
+            README.
           </p>
           <p>
             Prompts and references go to fal. Generations can use paid credits.

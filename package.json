@@ -6,7 +6,10 @@
     "test": "tsx --test tests/*.test.ts",
     "start": "node --env-file-if-exists=.env --import tsx server/start.ts",
     "dev": "node --env-file-if-exists=.env --import tsx server/start.ts --dev",
-    "build": "tsc --noEmit && vite build"
+    "local": "npm run build && node --import tsx server/start.ts --local",
+    "build": "tsc --noEmit && vite build",
+    "setup:local": "node scripts/setup-local.mjs",
+    "test:local": "tsx scripts/check-local.ts"
   },
   "type": "module",
   "dependencies": {

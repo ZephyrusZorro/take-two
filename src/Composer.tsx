@@ -28,6 +28,7 @@ interface Props {
   add: () => void;
   status: () => void;
   preview: boolean;
+  local: boolean;
   locked: boolean;
   waiting: boolean;
   disabled: boolean;
@@ -51,6 +52,7 @@ export function Composer({
   add,
   status,
   preview,
+  local,
   locked,
   waiting,
   disabled,
@@ -89,11 +91,17 @@ export function Composer({
             ? waiting
               ? "Answer above to continue…"
               : "Your request is in progress…"
-            : chat
-              ? preview
-                ? "Choose a finish or connect fal for custom edits…"
-                : "What would you change?"
-              : "Describe what you have in mind…"
+            : local && artifact
+              ? "Describe the whole revised scene, including what to keep…"
+              : local && chat
+                ? "Describe a new image or select Refine above…"
+                : chat
+                  ? preview
+                    ? "Choose a finish or connect fal for custom edits…"
+                    : "What would you change?"
+                  : local
+                    ? "Describe an image to generate on this device…"
+                    : "Describe what you have in mind…"
         }
         value={draft}
         maxLength={5000}
@@ -108,41 +116,50 @@ export function Composer({
       />
       <div className="row">
         <div className="controls">
-          <button
-            type="button"
-            className="ref"
-            disabled={locked}
-            onClick={add}
-            title="Add image URL"
-            aria-label="Add image URL"
-          >
-            <Link2 />
-            <span>Reference</span>
-          </button>
-          <label>
-            {format === "Video" ? (
-              <Clapperboard />
-            ) : format === "Image" ? (
+          {local ? (
+            <span className="local-image">
               <Picture />
-            ) : (
-              <Shapes />
-            )}
-            {format}
-            <ChevronDown />
-            <select
-              disabled={locked}
-              aria-label="Output type"
-              value={format}
-              onChange={(e) => {
-                choose(e.target.value as Brief["format"]);
-                if (preview && e.target.value !== "Auto") status();
-              }}
-            >
-              {["Auto", "Image", "Video"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
+              Image
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="ref"
+                disabled={locked}
+                onClick={add}
+                title="Add image URL"
+                aria-label="Add image URL"
+              >
+                <Link2 />
+                <span>Reference</span>
+              </button>
+              <label>
+                {format === "Video" ? (
+                  <Clapperboard />
+                ) : format === "Image" ? (
+                  <Picture />
+                ) : (
+                  <Shapes />
+                )}
+                {format}
+                <ChevronDown />
+                <select
+                  disabled={locked}
+                  aria-label="Output type"
+                  value={format}
+                  onChange={(e) => {
+                    choose(e.target.value as Brief["format"]);
+                    if (preview && e.target.value !== "Auto") status();
+                  }}
+                >
+                  {["Auto", "Image", "Video"].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <label>
             <Ratio />
             {ratio === "Auto" ? "Ratio" : ratio}

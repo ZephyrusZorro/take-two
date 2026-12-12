@@ -35,6 +35,7 @@ export function useStudio() {
   const [selected, select] = useState(() => location.hash.slice(1));
   const [saved, setSaved] = useState(true);
   const [live, setLive] = useState<boolean>();
+  const [local, setLocal] = useState(false);
   const [offline, setOffline] = useState(false);
   const [issue, setIssue] = useState<string>();
   const chat = chats.find((c) => c.id === selected);
@@ -48,6 +49,7 @@ export function useStudio() {
       .then((r) => r.json())
       .then((r) => {
         setLive(r.live);
+        setLocal(!!r.local);
         setIssue(r.issue);
       })
       .catch(() => setOffline(true));
@@ -85,7 +87,7 @@ export function useStudio() {
     if (busy.current.has(t.key) && cmd.action !== "cancel") return;
     busy.current.set(t.key, cmd);
     try {
-      const result: Snapshot = await post("turn", cmd);
+      const result: Snapshot = await post(local ? "local/turn" : "turn", cmd);
       if (busy.current.get(t.key) !== cmd) return;
       const retry = result.retryAnswer && cmd.action === "answer";
       patch(t.key, {
@@ -112,7 +114,15 @@ export function useStudio() {
   }
   // Only observe the open thread. Returning to it retrieves the same response.
   useEffect(() => {
-    if (!live || !locked || !turn || turn.error || chat?.preview) return;
+    if (
+      !live ||
+      !locked ||
+      !turn ||
+      turn.error ||
+      chat?.preview ||
+      !!chat?.local !== local
+    )
+      return;
     if (turn.request) {
       void dispatch(turn, turn.request);
       return;
@@ -124,7 +134,7 @@ export function useStudio() {
       1500,
     );
     return () => clearTimeout(timer);
-  }, [turn, live, locked, chat?.preview]);
+  }, [turn, live, locked, chat?.preview, chat?.local, local]);
 
   function send(brief: Brief) {
     if (locked || live === undefined) return;
@@ -138,6 +148,7 @@ export function useStudio() {
     } else t.request = { action: "create", key, brief };
     const next: Chat = {
       id,
+      local,
       preview,
       updated: Date.now(),
       turns: [...(chat?.turns ?? []), t],
@@ -186,6 +197,7 @@ export function useStudio() {
     live,
     setLive,
     offline,
+    local,
     issue,
     open,
     send,

@@ -1,7 +1,14 @@
 import express from "express";
 import { application } from "./app.ts";
-const app = application();
-const port = Number(process.env.PORT || 4317);
+import { LocalStudio } from "./local.ts";
+import { diffusion } from "./render.ts";
+const local = process.argv.includes("--local");
+const app = local
+  ? application("", fetch, new LocalStudio(diffusion()))
+  : application();
+const port = Number(
+  local ? process.env.LOCAL_PORT || 4318 : process.env.PORT || 4317,
+);
 if (process.argv.includes("--dev")) {
   const { createServer } = await import("vite");
   const vite = await createServer({

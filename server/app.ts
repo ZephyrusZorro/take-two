@@ -1,6 +1,7 @@
 import express from "express";
 import { createFalClient } from "@fal-ai/client";
 import { command, run } from "./agent.ts";
+import type { LocalStudio } from "./local.ts";
 
 function reason(error: unknown) {
   const status = Number((error as { status?: number })?.status);
@@ -35,6 +36,7 @@ function reason(error: unknown) {
 export function application(
   initialKey = process.env.FAL_KEY?.trim(),
   transport = fetch,
+  local?: LocalStudio,
 ) {
   const app = express();
   const client = (key: string) =>
@@ -47,15 +49,17 @@ export function application(
     if (!agent) agent = candidate;
     issue = undefined;
   }
-  const ready = initialKey
-    ? check(initialKey).catch((e) => {
-        issue = reason(e);
-        console.warn("Could not connect to fal.", issue);
-      })
-    : Promise.resolve();
+  const ready =
+    initialKey && !local
+      ? check(initialKey).catch((e) => {
+          issue = reason(e);
+          console.warn("Could not connect to fal.", issue);
+        })
+      : Promise.resolve();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
     const host = req.headers.host ?? "";
+    if (req.path.startsWith("/.data/")) return res.sendStatus(404);
     if (
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
       (req.headers.origin && req.headers.origin !== "http://" + host)
@@ -80,10 +84,20 @@ export function application(
   );
   app.get("/api/status", async (_, res) => {
     await ready;
+    if (local) return res.json({ live: true, local: true });
     res.json({ live: !!agent, issue });
+  });
+  app.get("/api/local/images/:id", (req, res) => {
+    const path = local?.image(req.params.id);
+    if (!path) return res.sendStatus(404);
+    res.sendFile(path, { dotfiles: "allow" });
   });
   // Optional for local reviewers. Memory only, never replace an active key.
   app.post("/api/connect", async (req, res) => {
+    if (local)
+      return res
+        .status(409)
+        .json({ error: "Local mode never connects to fal." });
     await ready;
     if (agent)
       return res
@@ -100,13 +114,22 @@ export function application(
       res.status(400).json({ error: reason(e) });
     }
   });
-  app.post("/api/turn", async (req, res) => {
+  app.post(local ? "/api/local/turn" : "/api/turn", async (req, res) => {
     await ready;
     const parsed = command.safeParse(req.body);
     if (!parsed.success)
       return res.status(400).json({
         error: "Check your prompt, answers and public HTTPS image link.",
       });
+    if (local) {
+      try {
+        return res.json(local.execute(parsed.data));
+      } catch (e) {
+        return res.status(400).json({
+          error: e instanceof Error ? e.message : "Invalid local request.",
+        });
+      }
+    }
     if (!agent)
       return res
         .status(503)

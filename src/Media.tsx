@@ -102,8 +102,9 @@ export function Result({
     <div className="result">
       {failed ? (
         <p>
-          This media link may have expired. You can still use the original as a
-          reference while fal retains it.
+          {media.url.startsWith("/api/local/images/")
+            ? "This image is missing from the local render folder."
+            : "This media link may have expired. You can still use the original as a reference while fal retains it."}
         </p>
       ) : isImage ? (
         <button
@@ -138,6 +139,10 @@ export function Result({
           >
             <Download />
           </button>
+        ) : media.url.startsWith("/api/local/images/") ? (
+          <a href={media.url} download={"take-" + number + ".png"}>
+            Save <Download />
+          </a>
         ) : (
           <a href={media.url} target="_blank" rel="noreferrer">
             Open

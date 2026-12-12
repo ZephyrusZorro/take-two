@@ -52,6 +52,7 @@ export type Turn = {
 };
 export type Chat = {
   id: string;
+  local?: boolean;
   preview: boolean;
   turns: Turn[];
   updated: number;

@@ -161,7 +161,8 @@ nav {
 }
 .dark:disabled,
 .tools button:disabled,
-.controls :disabled {
+.controls button:disabled,
+.controls label:has(select:disabled) {
   opacity: 0.5;
 }
 .home,
@@ -887,4 +888,13 @@ article:last-of-type {
 }
 .transcript > div:last-child {
   scroll-margin-bottom: 230px;
+}
+.local-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  margin-right: 4px;
 }
