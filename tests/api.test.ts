@@ -224,3 +224,67 @@ test("loopback API blocks cross-origin writes and never fabricates media without
   );
   assert.equal((await fetch(url, { ...options, body: "{}" })).status, 400);
 });
+test("approvals stay explicit and cancellation targets the accepted response", async () => {
+  const calls: Request[] = [];
+  const input = {
+    type: "fal.input_request",
+    id: "input_1",
+    kind: "approval",
+    status: "pending",
+    prompt: "Generate a clip?",
+    target: { item_id: "item", revision: 1 },
+    accepted_answers: ["approve", "reject"],
+  };
+  const api = createFalClient({
+    credentials: "test-only",
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      calls.push(request);
+      if (request.method === "GET")
+        return Response.json({ ...waiting, output: [input] });
+      if (request.url.endsWith("/cancel"))
+        return Response.json({ ...done, status: "cancelled", output: [] });
+      return Response.json(base);
+    },
+  }).agent.responses;
+  const r = await run(api, { action: "read", id: "resp_1" });
+  assert.equal(r.pending[0].kind, "approval");
+  assert.equal(calls.length, 1);
+  await run(api, {
+    action: "answer",
+    key,
+    id: r.id,
+    input: r.pending[0].id,
+    answer: { kind: "approval", decision: "reject" },
+  });
+  assert.deepEqual(await calls[1].json(), {
+    input_request_id: "input_1",
+    answer: { kind: "approval", decision: "reject" },
+  });
+  assert.equal(
+    (await run(api, { action: "cancel", id: r.id })).status,
+    "cancelled",
+  );
+  assert.match(calls[2].url, /responses\/resp_1\/cancel$/);
+});
+test("a public reference becomes an image part", () => {
+  const reference = "https://example.org/boat.jpg";
+  const request = toRequest({ ...brief, reference });
+  assert.ok(Array.isArray(request.input));
+  assert.deepEqual(request.input[0].content[1], {
+    type: "input_image",
+    image_url: reference,
+  });
+});
+test("sample edits have distinct identities and never handle arbitrary requests", async () => {
+  const { matchSample, starters } = await import("../src/samples.ts");
+  assert.equal(matchSample(brief), undefined);
+  const first = matchSample({ ...brief, prompt: starters[0].prompt })!.media[0];
+  const second = matchSample({
+    ...brief,
+    prompt: "Black and white",
+    artifact: first.id,
+  })!.media[0];
+  assert.notEqual(first.id, second.id);
+  assert.match(second.filter!, /grayscale/);
+});
