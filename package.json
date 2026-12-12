@@ -1,0 +1,37 @@
+{
+  "name": "take-two",
+  "version": "1.0.0",
+  "description": "A conversational image and video workspace with the fal Agent SDK",
+  "scripts": {
+    "test": "tsx --test tests/*.test.ts",
+    "start": "node --env-file-if-exists=.env --import tsx server/start.ts",
+    "dev": "node --env-file-if-exists=.env --import tsx server/start.ts --dev",
+    "build": "tsc --noEmit && vite build"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fal-ai/client": "1.11.0-alpha.4",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource/instrument-serif": "5.3.1",
+    "express": "5.3.0",
+    "lucide-react": "1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "prettier": "3.10.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "private": true
+}

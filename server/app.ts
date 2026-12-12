@@ -1,0 +1,109 @@
+import express from "express";
+import { createFalClient } from "@fal-ai/client";
+import { command, run } from "./agent.ts";
+
+function reason(status: number) {
+  switch (status) {
+    case 401:
+    case 403:
+      return "Check the fal key and its AGENT permissions, then retry.";
+    case 402:
+      return "fal needs credit for this request. Check your balance before retrying.";
+    case 404:
+    case 410:
+      return "This fal response is no longer available. Start a new chat.";
+    case 409:
+      return "This response changed. Check its status before continuing.";
+    case 422:
+    case 400:
+      return "fal could not use that request. Check the prompt or image link.";
+    case 429:
+      return "fal is busy. Wait a moment before retrying.";
+    default:
+      return "Lost contact with fal. Reconnect to check this same request.";
+  }
+}
+
+export function application(initialKey = process.env.FAL_KEY?.trim()) {
+  const app = express();
+  let agent = initialKey
+    ? createFalClient({ credentials: initialKey }).agent
+    : null;
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    const host = req.headers.host ?? "";
+    if (
+      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
+      (req.headers.origin && req.headers.origin !== "http://" + host)
+    )
+      return res.sendStatus(403);
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+    });
+    next();
+  });
+  app.use(
+    "/api",
+    (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      if (req.method === "POST" && !req.is("application/json"))
+        return res.sendStatus(415);
+      next();
+    },
+    express.json({ limit: "128kb" }),
+  );
+  app.get("/api/status", (_, res) => {
+    res.json({ live: !!agent });
+  });
+  // Optional for local reviewers. Memory only, never replace an active key.
+  app.post("/api/connect", async (req, res) => {
+    if (agent)
+      return res
+        .status(409)
+        .json({ error: "A key is already configured. Reload to continue." });
+    const key = req.body?.key;
+    if (typeof key !== "string" || !/^\S{10,512}$/.test(key))
+      return res.status(400).json({ error: "Enter a valid fal key." });
+    const candidate = createFalClient({ credentials: key }).agent;
+    try {
+      await candidate.models.listAgentModels({ timeoutMs: 12000 });
+      if (!agent) agent = candidate;
+      res.json({ live: true });
+    } catch {
+      res
+        .status(400)
+        .json({
+          error:
+            "Could not verify this key. Check your connection and the AGENT permission preset.",
+        });
+    }
+  });
+  app.post("/api/turn", async (req, res) => {
+    const parsed = command.safeParse(req.body);
+    if (!parsed.success)
+      return res
+        .status(400)
+        .json({
+          error: "Check your prompt, answers and public HTTPS image link.",
+        });
+    if (!agent)
+      return res
+        .status(503)
+        .json({ error: "Connect fal to generate new media." });
+    try {
+      res.json(await run(agent.responses, parsed.data));
+    } catch (e) {
+      const code = Number((e as { status?: number })?.status);
+      res
+        .status(code >= 400 && code < 600 ? code : 502)
+        .json({ error: reason(code) });
+    }
+  });
+  const malformed: express.ErrorRequestHandler = (_e, _req, res, _next) => {
+    res.status(400).json({ error: "Invalid or oversized request." });
+  };
+  app.use("/api", malformed);
+  return app;
+}

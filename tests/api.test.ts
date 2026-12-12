@@ -1,0 +1,226 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createFalClient } from "@fal-ai/client";
+import { application } from "../server/app.ts";
+import { command, toRequest, run } from "../server/agent.ts";
+import type { Brief } from "../src/types.ts";
+
+const brief: Brief = {
+  prompt: "A tin toy boat",
+  format: "Image",
+  ratio: "4:5",
+};
+const key = randomUUID();
+const base = {
+  id: "resp_1",
+  status: "in_progress",
+  usage: null,
+  error: null,
+  output: [],
+  fal: {
+    conversation_id: "chat_1",
+    phase: "running",
+    sequence_number: 1,
+    pending_input_ids: [],
+    final_artifact_ids: [],
+  },
+};
+const question = {
+  type: "fal.input_request",
+  id: "input_1",
+  kind: "clarification",
+  status: "pending",
+  prompt: "Pick a finish",
+  questions: [
+    {
+      id: "q1",
+      text: "Color?",
+      options: [],
+      multiple: false,
+      allow_text: true,
+    },
+  ],
+};
+const waiting = {
+  ...base,
+  output: [question],
+  fal: {
+    ...base.fal,
+    phase: "waiting_for_input",
+    pending_input_ids: ["input_1"],
+  },
+};
+const media = {
+  type: "fal.artifact",
+  id: "art_1",
+  kind: "media",
+  media_type: "video",
+  revision: 1,
+  files: [
+    {
+      role: "poster",
+      mime_type: "image/jpeg",
+      url: "https://example.org/poster.jpg",
+    },
+    {
+      role: "original",
+      mime_type: "video/mp4",
+      url: "https://example.org/boat.mp4",
+    },
+  ],
+};
+const done = {
+  ...base,
+  output: [
+    media,
+    {
+      type: "message",
+      id: "m",
+      content: [{ type: "output_text", text: "Ready" }],
+    },
+  ],
+  status: "completed",
+  fal: { ...base.fal, phase: "finished", sequence_number: 4 },
+};
+
+test("a revision points to an exact artifact, in its own conversation", () => {
+  assert.deepEqual(
+    toRequest({ ...brief, conversation: "chat_1", artifact: "art_1" }),
+    {
+      input: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: "A tin toy boat\nOutput: one image.\nAspect ratio: 4:5.",
+            },
+            { type: "fal.input_artifact", artifact_id: "art_1" },
+          ],
+        },
+      ],
+      conversation: "chat_1",
+      fal: { on_ambiguity: "ask" },
+    },
+  );
+});
+test("rejects unsafe references and invalid input before hitting fal", () => {
+  const valid = { action: "create", key, brief };
+  assert.ok(command.safeParse(valid).success);
+  for (const reference of [
+    "http://example.org",
+    "https://127.0.0.1",
+    "https://user:password@example.org",
+    "data:image/png,abc",
+  ]) {
+    assert.equal(
+      command.safeParse({ ...valid, brief: { ...brief, reference } }).success,
+      false,
+    );
+  }
+  assert.equal(
+    command.safeParse({ ...valid, brief: { ...brief, prompt: " " } }).success,
+    false,
+  );
+  assert.equal(
+    command.safeParse({ ...valid, brief: { ...brief, artifact: "orphan" } })
+      .success,
+    false,
+  );
+});
+test("real SDK transport recovers a lost receipt, answers the same response and reads the video", async () => {
+  const calls: Request[] = [];
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    calls.push(request);
+    if (calls.length === 1) throw new Error("Simulated connection loss");
+    return Response.json([null, base, waiting, base, done][calls.length - 1]);
+  };
+  const api = createFalClient({
+    credentials: "test-only",
+    fetch,
+    retry: { maxRetries: 0 },
+  }).agent.responses;
+  const create = { action: "create" as const, key, brief };
+  await assert.rejects(run(api, create));
+  const accepted = await run(api, create);
+  assert.equal(accepted.id, "resp_1");
+  assert.equal(calls[0].headers.get("Idempotency-Key"), key);
+  assert.equal(calls[1].headers.get("Idempotency-Key"), key);
+  assert.deepEqual(await calls[0].json(), await calls[1].json());
+  const snapshot = await run(api, { action: "read", id: accepted.id });
+  assert.equal(snapshot.pending[0].prompt, "Pick a finish");
+  await run(api, {
+    action: "answer",
+    id: snapshot.id,
+    key: randomUUID(),
+    input: snapshot.pending[0].id,
+    answer: {
+      kind: "answers",
+      answers: [{ question_id: "q1", selected_option_ids: [], text: "Blue" }],
+    },
+  });
+  assert.match(calls[3].url, /responses\/resp_1\//);
+  assert.equal(
+    ((await calls[3].json()) as { input_request_id: string }).input_request_id,
+    "input_1",
+  );
+  const result = await run(api, { action: "read", id: snapshot.id });
+  assert.equal(result.text, "Ready");
+  assert.equal(result.media[0].url, "https://example.org/boat.mp4");
+  assert.equal(result.media[0].type, "video");
+});
+test("a failed response can still deliver a usable image", async () => {
+  const api = createFalClient({
+    credentials: "test-only",
+    fetch: async () =>
+      Response.json({
+        ...done,
+        status: "failed",
+        error: { code: "failed", message: "Second result failed" },
+        output: [
+          {
+            ...media,
+            media_type: "image",
+            files: [
+              {
+                role: "original",
+                mime_type: "image/png",
+                url: "https://example.org/first.png",
+              },
+            ],
+          },
+        ],
+      }),
+  }).agent.responses;
+  const result = await run(api, { action: "read", id: "resp_1" });
+  assert.equal(result.media[0].type, "image");
+  assert.equal(result.error, "Second result failed");
+});
+test("loopback API blocks cross-origin writes and never fabricates media without a key", async (t) => {
+  const server = application("").listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+  });
+  await new Promise((resolve) => server.once("listening", () => resolve(true)));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === "object");
+  const url = "http://127.0.0.1:" + addr.port + "/api/turn";
+  const options = {
+    method: "POST",
+    body: JSON.stringify({ action: "create", key, brief }),
+    headers: { "Content-Type": "application/json" },
+  };
+  assert.equal((await fetch(url, options)).status, 503);
+  assert.equal(
+    (
+      await fetch(url, {
+        ...options,
+        headers: { ...options.headers, Origin: "https://example.org" },
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await fetch(url, { ...options, body: "{}" })).status, 400);
+});
