@@ -94,4 +94,4 @@ Run `npm test` for the offline suite and `npm run build` for strict TypeScript c
 
 If fal reports a locked account, check the [fal credits page](https://fal.ai/dashboard/usage-billing/credits) and account status. Once access is restored, select **Check fal access → Recheck server key**. This reads the model list without submitting a generation. A 403 about permissions instead calls for checking the key preset.
 
-The four prompt illustrations were created with OpenAI image generation. [Artwork notes](./ARTWORK.md) include the original prompt. AI coding assistance was used for implementation and tests.
+The four sample cards use preloaded WebP illustrations. See the [artwork notes](./ARTWORK.md) for the sample assets and their role in the interface.
